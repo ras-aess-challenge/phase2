@@ -1,0 +1,99 @@
+# Démo complète : ./run.sh (secrets au premier lancement, puis broker TLS, poste, IA, ROS 2/Gazebo).
+# Lancement manuel équivalent : docker compose --profile ros up --build
+# Profil sim : source ONA simulée légère, pour les démonstrations sans ROS.
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports: ["8883:8883"]
+    volumes:
+      - ./broker:/config-src:ro
+      - mosquitto-data:/mosquitto/data
+    # Copie la config générée par setup.py avec les bons droits pour l'utilisateur mosquitto du conteneur
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mkdir -p /mosquitto/config/certs &&
+        cp /config-src/mosquitto.docker.conf /config-src/passwd /config-src/acl /mosquitto/config/ &&
+        cp /config-src/certs/ca.crt /config-src/certs/server.crt /config-src/certs/server.key /mosquitto/config/certs/ &&
+        chown -R mosquitto:mosquitto /mosquitto/config /mosquitto/data &&
+        chmod 600 /mosquitto/config/passwd /mosquitto/config/acl /mosquitto/config/certs/server.key &&
+        exec /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.docker.conf
+    restart: unless-stopped
+
+  cp:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    environment:
+      MQTT_HOST: mosquitto
+    ports: ["3001:3001"]
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./broker/certs:/app/broker/certs:ro
+      - ./secrets/keys/ona_verify.pem:/app/secrets/keys/ona_verify.pem:ro
+      - ./secrets/keys/cp_signing.pem:/app/secrets/keys/cp_signing.pem:ro
+      - ./config:/app/config:ro
+      - ./maps:/app/maps:ro
+      - ./logs:/app/logs
+    depends_on: [mosquitto]
+    restart: unless-stopped
+
+  ai:
+    build: { context: ., dockerfile: ai/Dockerfile }
+    environment:
+      MQTT_HOST: mosquitto
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./broker/certs/ca.crt:/app/broker/certs/ca.crt:ro
+      - ./broker/certs/clients/cp_ai.crt:/app/broker/certs/clients/cp_ai.crt:ro
+      - ./broker/certs/clients/cp_ai.key:/app/broker/certs/clients/cp_ai.key:ro
+      - ./secrets/keys/ona_verify.pem:/app/secrets/keys/ona_verify.pem:ro
+      - ./config:/app/config:ro
+    depends_on: [mosquitto]
+    restart: unless-stopped
+
+  sim:
+    build: { context: ., dockerfile: ai/Dockerfile }
+    command: ["python", "mock/mock_ona.py", "--quiet"]
+    profiles: ["sim"]
+    environment:
+      MQTT_HOST: mosquitto
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./broker/certs/ca.crt:/app/broker/certs/ca.crt:ro
+      - ./broker/certs/clients/ona_bridge.crt:/app/broker/certs/clients/ona_bridge.crt:ro
+      - ./broker/certs/clients/ona_bridge.key:/app/broker/certs/clients/ona_bridge.key:ro
+      - ./secrets/keys/ona_signing.pem:/app/secrets/keys/ona_signing.pem:ro
+      - ./secrets/keys/cp_verify.pem:/app/secrets/keys/cp_verify.pem:ro
+      - ./config:/app/config:ro
+    depends_on: [mosquitto]
+    restart: unless-stopped
+
+  ros:
+    build:
+      context: .
+      dockerfile: ros2/Dockerfile
+    profiles: ["ros"]
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "8883"
+      LIVMAP_SIM: "1"
+      LIVMAP_GUI: "false"
+      LIVMAP_RVIZ: "false"
+      LIVMAP_DETECTOR: "sim"
+      ROBOTS: "writer1,writer2,executor"
+      STRONG_NODES: "0,0,4.75,2.5,5.5,-2.5,8.25,0"
+      FOXGLOVE_TLS: "1"     # 0 pour ws:// sans TLS (débogage)
+    ports: ["8765:8765"]
+    shm_size: 512mb
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./pycommon:/app/pycommon:ro
+      - ./config:/app/config:ro
+      - ./broker/certs:/app/broker/certs:ro
+      - ./secrets/keys/ona_signing.pem:/app/secrets/keys/ona_signing.pem:ro
+      - ./secrets/keys/cp_verify.pem:/app/secrets/keys/cp_verify.pem:ro
+    depends_on: [mosquitto]
+    restart: unless-stopped
+
+volumes:
+  mosquitto-data: {}

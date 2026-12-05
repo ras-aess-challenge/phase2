@@ -1,0 +1,46 @@
+# Secrets et fichiers générés par scripts/setup.py : ne jamais commiter
+.env
+secrets/
+broker/certs/
+broker/passwd
+broker/acl
+broker/mosquitto.conf
+broker/mosquitto.docker.conf
+broker/data/
+
+# Journaux
+logs/*
+!logs/.gitkeep
+diagnostic.txt
+
+# Node / Next.js
+node_modules/
+backend/dist/
+dashboard/.next/
+dashboard/out/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Tuiles téléchargées pour la carte hors ligne
+maps/tiles/
+ona-bundle/
+
+.DS_Store
+*.local
+.pytest_cache/
+
+# Paquet de cles pour la VM (contient des secrets)
+cles-vm.zip
+
+# Simulation de l'équipe : fichiers de compilation colcon
+living_map_ws/build/
+living_map_ws/install/
+living_map_ws/log/
+logs/gazebo.txt
+
+# Fichiers de travail de Claude (ne pas publier)
+Claude outputs/
